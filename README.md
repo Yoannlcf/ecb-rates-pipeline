@@ -80,14 +80,18 @@ Example output of `03_biggest_daily_moves.sql`:
 Rates are expressed as units of foreign currency per 1 euro: a falling rate means the foreign currency got stronger.
 
 - **August 2024 yen carry-trade unwind.** The two largest daily moves in the dataset are on the yen: -2.89% on 31 July 2024, the day the Bank of Japan raised rates, then -3.34% on 5 August 2024, when investors rushed to close positions financed in cheap yen.
+  *Source: [BIS Bulletin No 90 – The market turbulence and carry trade unwind of August 2024](https://www.bis.org/publ/bisbull90.pdf)*
 - **April 2025 tariff shock.** Two of the five largest daily moves are on the US dollar:
   +2.72% on 3 April 2025 and +2.38% on 11 April 2025. They follow the "Liberation Day"
   tariffs announced by the US on 2 April 2025 and the trade escalation with China,
-  which made the dollar weaken against the euro.
+  which raised its own tariffs on US goods to 125% on 11 April. Both events made the
+  dollar weaken against the euro.
+  *Sources: [Reuters, 3 April 2025](https://fidelity.com/news/article/default/202504030712RTRSNEWSCOMBINED_L2N3QH0F1_1) · [Reuters, 11 April 2025](https://www.kitco.com/news/off-the-wire/2025-04-11/us-dollar-under-pressure-investors-are-shaken-trade-war)*
 - **March 2025: the euro moves, not the yen.** On 5 March 2025, the EUR/JPY rate rose
   by 2.29%. This time the move came from the euro side: Germany announced a large
   defence and infrastructure spending plan, easing its "debt brake", and the euro
   strengthened.
+  *Source: [Morningstar – German fiscal bazooka sends euro, Bund yields surging](https://www.morningstar.com/markets/german-fiscal-bazooka-sends-euro-bund-yields-surging)*
 
 ## Roadmap
 
