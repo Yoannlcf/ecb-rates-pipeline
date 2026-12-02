@@ -1,6 +1,6 @@
 # ECB Exchange Rates Pipeline
 
-A data pipeline that collects daily euro exchange rates from the **European Central Bank (ECB) API**, loads them into a **DuckDB** database and analyses them with **SQL**.
+A data pipeline that collects daily euro exchange rates from the **European Central Bank (ECB) API**, loads them into a **DuckDB** database, checks their quality and analyses them with **SQL**.
 
 > Personal project built to learn data engineering on real financial data.
 > Status: **V1 in progress** (see [Roadmap](#roadmap)).
@@ -15,6 +15,7 @@ Python · pandas · requests · DuckDB · SQL · Git
 flowchart LR
     A[ECB Data Portal API] -->|fetch_ecb.py| B[(Raw CSV<br/>data/raw/)]
     B -->|load_to_duckdb.py| C[(DuckDB<br/>raw_exchange_rates)]
+    C -->|run_checks.py + sql/checks/*.sql| E{Data quality checks}
     C -->|run_query.py + sql/*.sql| D[Analysis results]
 ```
 
@@ -22,14 +23,16 @@ flowchart LR
 |------|--------|--------------|
 | Extract | `src/fetch_ecb.py` | Calls the ECB API (`EXR` dataset) for daily EUR→USD, GBP and JPY reference rates since 2024 and keeps only the useful columns. |
 | Load | `src/load_to_duckdb.py` | Loads the raw CSV into a local DuckDB table. Safe to re-run (`CREATE OR REPLACE`). |
+| Check | `src/run_checks.py` | Runs the data quality checks in `sql/checks/` (duplicates, nulls, gaps, outliers, freshness). Exits with an error if one fails. |
 | Analyse | `src/run_query.py` | Runs any SQL file from `sql/` and prints the result. |
 
 ## Project structure
 
 ```
 ecb-rates-pipeline/
-├── src/                 # Python scripts (extract, load, query runner)
+├── src/                 # Python scripts (extract, load, checks, query runner)
 ├── sql/                 # Analytical SQL queries
+│   └── checks/          # Data quality checks
 ├── data/                # Generated locally, not versioned
 ├── requirements.txt
 └── README.md
@@ -49,7 +52,32 @@ pip install -r requirements.txt
 
 python src/fetch_ecb.py          # 1. download the data
 python src/load_to_duckdb.py     # 2. load it into DuckDB
-python src/run_query.py sql/01_overview.sql   # 3. run a query
+python src/run_checks.py         # 3. check data quality
+python src/run_query.py sql/01_overview.sql   # 4. run a query
+```
+
+## Data quality checks
+
+Each check is a SQL query that returns the **problematic rows**: 0 rows means the check passes. This is the same convention as dbt tests.
+
+| File | What it checks |
+|------|----------------|
+| `01_no_duplicates.sql` | Only one rate per currency and per day |
+| `02_no_nulls.sql` | No missing date, currency or rate |
+| `03_positive_rates.sql` | Every rate is strictly positive |
+| `04_no_missing_days.sql` | No gap longer than 5 days between two observations (weekends and ECB holidays such as Easter are allowed) |
+| `05_no_extreme_moves.sql` | No daily move above 5% (the largest real move in the dataset is 3.34%) |
+| `06_data_is_fresh.sql` | The latest observation is less than 5 days old |
+
+```
+PASS  01_no_duplicates.sql
+PASS  02_no_nulls.sql
+PASS  03_positive_rates.sql
+PASS  04_no_missing_days.sql
+PASS  05_no_extreme_moves.sql
+PASS  06_data_is_fresh.sql
+
+6/6 checks passed
 ```
 
 ## SQL analyses
@@ -97,7 +125,7 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
 
 - [x] Extract daily exchange rates from the ECB API
 - [x] Load into DuckDB and write first SQL analyses
-- [ ] Data quality checks (missing days, duplicates, outliers)
+- [x] Data quality checks (duplicates, nulls, gaps, outliers, freshness)
 - [ ] Add interest rates (ECB key rates)
 - [ ] Streamlit dashboard
 - [ ] V2: Docker, dbt models, Prefect orchestration, automated tests
