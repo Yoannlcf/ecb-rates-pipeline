@@ -21,7 +21,7 @@ flowchart LR
 
 | Step | Script | What it does |
 |------|--------|--------------|
-| Extract | `src/fetch_ecb.py` | Calls the ECB API (`EXR` dataset) for daily EUR→USD, GBP and JPY reference rates since 2024 and keeps only the useful columns. |
+| Extract | `src/fetch_ecb.py` | Calls the ECB API (`EXR` dataset) for daily « EUR→USD, GBP, JPY and CHF reference rates since 2024 and keeps only the useful columns. |
 | Load | `src/load_to_duckdb.py` | Loads the raw CSV into a local DuckDB table. Safe to re-run (`CREATE OR REPLACE`). |
 | Check | `src/run_checks.py` | Runs the data quality checks in `sql/checks/` (duplicates, nulls, gaps, outliers, freshness). Exits with an error if one fails. |
 | Analyse | `src/run_query.py` | Runs any SQL file from `sql/` and prints the result. |

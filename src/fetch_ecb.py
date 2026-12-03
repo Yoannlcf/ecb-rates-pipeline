@@ -18,7 +18,7 @@ import requests
 #   USD+GBP+JPY -> several currencies at once ("+" means "or")
 #   EUR      -> against the euro
 #   SP00.A   -> spot reference rate, average
-SERIES_KEY = "D.USD+GBP+JPY.EUR.SP00.A"
+SERIES_KEY = "D.USD+GBP+JPY+CHF.EUR.SP00.A"
 START_PERIOD = "2024-01-01"
 
 BASE_URL = "https://data-api.ecb.europa.eu/service/data/EXR"
