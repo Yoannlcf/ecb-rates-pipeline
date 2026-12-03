@@ -21,7 +21,7 @@ flowchart LR
 
 | Step | Script | What it does |
 |------|--------|--------------|
-| Extract | `src/fetch_ecb.py` | Calls the ECB API (`EXR` dataset) for daily « EUR→USD, GBP, JPY and CHF reference rates since 2024 and keeps only the useful columns. |
+| Extract | `src/fetch_ecb.py` | Calls the ECB API (`EXR` dataset) for daily EUR→USD, GBP, JPY and CHF reference rates since 2024 and keeps only the useful columns. |
 | Load | `src/load_to_duckdb.py` | Loads the raw CSV into a local DuckDB table. Safe to re-run (`CREATE OR REPLACE`). |
 | Check | `src/run_checks.py` | Runs the data quality checks in `sql/checks/` (duplicates, nulls, gaps, outliers, freshness). Exits with an error if one fails. |
 | Analyse | `src/run_query.py` | Runs any SQL file from `sql/` and prints the result. |
@@ -58,7 +58,7 @@ python src/run_query.py sql/01_overview.sql   # 4. run a query
 
 ## Data quality checks
 
-Each check is a SQL query that returns the **problematic rows**: 0 rows means the check passes. This is the same convention as dbt tests.
+Each check is a SQL query that returns the **problematic rows**: 0 rows means the check passes. This is the same convention as dbt tests. The checks are written for any currency, so adding a new one (CHF) required no change to them.
 
 | File | What it checks |
 |------|----------------|
@@ -88,6 +88,8 @@ PASS  06_data_is_fresh.sql
 | `02_monthly_average.sql` | What is the monthly average EUR/USD rate? | `WHERE`, date formatting |
 | `03_biggest_daily_moves.sql` | What were the largest one-day moves? | CTE, window function `LAG` |
 | `04_yearly_range.sql` | How much did each currency move within each year? | Multi-column `GROUP BY`, relative change |
+| `05_volatility.sql` | How volatile is each currency, year by year? | Chained CTEs, `STDDEV`, annualisation (×√252) |
+| `06_chf_crisis_days.sql` | Did the Swiss franc act as a safe haven on crisis days? | `WHERE ... IN (...)` filter on key dates |
 
 Example output of `03_biggest_daily_moves.sql`:
 
@@ -101,6 +103,27 @@ Example output of `03_biggest_daily_moves.sql`:
 │ 2025-04-11 │ USD      │    1.1082 │ 1.1346 │       2.38 │
 │ 2025-03-05 │ JPY      │     156.5 │ 160.09 │       2.29 │
 └────────────┴──────────┴───────────┴────────┴────────────┘
+```
+
+Example output of `05_volatility.sql` (annualised volatility, in %):
+
+```
+┌──────────┬─────────┬───────────────┬────────────────┐
+│ currency │  year   │ daily_vol_pct │ annual_vol_pct │
+├──────────┼─────────┼───────────────┼────────────────┤
+│ CHF      │ 2024    │         0.339 │           5.39 │
+│ CHF      │ 2025    │         0.294 │           4.67 │
+│ CHF      │ 2026    │         0.263 │           4.17 │
+│ GBP      │ 2024    │         0.257 │           4.08 │
+│ GBP      │ 2025    │         0.297 │           4.72 │
+│ GBP      │ 2026    │         0.191 │           3.03 │
+│ JPY      │ 2024    │         0.591 │           9.38 │
+│ JPY      │ 2025    │         0.507 │           8.05 │
+│ JPY      │ 2026    │         0.424 │           6.74 │
+│ USD      │ 2024    │         0.374 │           5.94 │
+│ USD      │ 2025    │         0.496 │           7.88 │
+│ USD      │ 2026    │         0.355 │           5.63 │
+└──────────┴─────────┴───────────────┴────────────────┘
 ```
 
 ## Key findings
@@ -120,12 +143,19 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
   defence and infrastructure spending plan, easing its "debt brake", and the euro
   strengthened.
   *Source: [Morningstar – German fiscal bazooka sends euro, Bund yields surging](https://www.morningstar.com/markets/german-fiscal-bazooka-sends-euro-bund-yields-surging)*
+- **The Swiss franc as a safe haven.** On the crisis days identified above, the EUR/CHF
+  rate fell by 1.37% on 5 August 2024, 0.05% on 3 April 2025 and 1.37% on 4 April 2025:
+  the franc strengthened or stayed stable against the euro, never the opposite. A -1.37% move is
+  about 4 times the franc's usual daily volatility in 2024 (0.34%), which shows how
+  exceptional these days were.
+  *Source: [Reuters, 4 April 2025](https://fidelity.com/news/article/default/202504040655RTRSNEWSCOMBINED_L2N3QI083_1)*
 
 ## Roadmap
 
 - [x] Extract daily exchange rates from the ECB API
 - [x] Load into DuckDB and write first SQL analyses
 - [x] Data quality checks (duplicates, nulls, gaps, outliers, freshness)
+- [x] Fourth currency (CHF) and volatility analysis
 - [ ] Add interest rates (ECB key rates)
 - [ ] Streamlit dashboard
 - [ ] V2: Docker, dbt models, Prefect orchestration, automated tests
