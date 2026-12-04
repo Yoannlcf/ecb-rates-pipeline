@@ -12,6 +12,7 @@ starts without any data, gets fresh data from the ECB API.
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import altair as alt
 import duckdb
 import pandas as pd
 import streamlit as st
@@ -62,6 +63,23 @@ def run_query(query: str, params: tuple = ()) -> pd.DataFrame:
 def quality_report() -> list[tuple[str, int]]:
     """(check name, number of problematic rows) for each data quality check."""
     return [(name, len(problems)) for name, problems in run_all_checks()]
+
+
+def line_chart(wide: pd.DataFrame, y_title: str) -> None:
+    """Line chart whose y-axis fits the data (st.line_chart always starts at 0)
+    and whose x-axis shows the year."""
+    long = wide.reset_index().melt(id_vars="date", var_name="series", value_name="value")
+    chart = (
+        alt.Chart(long)
+        .mark_line()
+        .encode(
+            x=alt.X("date:T", title=None, axis=alt.Axis(format="%b %Y")),
+            y=alt.Y("value:Q", title=y_title, scale=alt.Scale(zero=False)),
+            color=alt.Color("series:N", title=None),
+            tooltip=[alt.Tooltip("date:T", format="%Y-%m-%d"), "series:N", alt.Tooltip("value:Q", format=".4f")],
+        )
+    )
+    st.altair_chart(chart, width="stretch")
 
 
 last_update = ensure_fresh_database()
@@ -124,19 +142,21 @@ for column, currency in zip(columns, selected):
         label=f"EUR/{currency}",
         value=f"{last:.4f}",
         delta=f"{100 * (last - previous) / previous:+.2f}% vs previous day",
+        # a falling EUR/XXX rate is not "bad": it only means the other currency got stronger
+        delta_color="off",
     )
 
 
 # --- Chart 1: exchange rates over time ---------------------------------------
 st.subheader("Exchange rates over time")
 
-# pivot: one column per currency, one row per date -> the format st.line_chart expects
+# pivot: one column per currency, one row per date
 wide = filtered.pivot(index="date", columns="currency", values="rate")
 if indexed:
     wide = 100 * wide / wide.bfill().iloc[0]
     st.caption("Base 100 = first day of the selected period. Above 100: the euro gained against that currency.")
 
-st.line_chart(wide)
+line_chart(wide, "Index (base 100)" if indexed else "Units per 1 euro")
 
 
 # --- Chart 2: annualised volatility --------------------------------------------
@@ -148,11 +168,21 @@ volatility = run_query(Path("sql/05_volatility.sql").read_text(encoding="utf-8")
 # 2. Keep only the currencies selected in the sidebar
 volatility = volatility[volatility["currency"].isin(selected)]
 
-# 3. One row per year, one column per currency
-volatility_wide = volatility.pivot(index="year", columns="currency", values="annual_vol_pct")
-
-# 4. Display, bars side by side
-st.bar_chart(volatility_wide, stack=False)
+# 3. Grouped bar chart: one group per year, one bar per currency.
+#    The y-axis is forced to start at 0 (a volatility can never be negative)
+#    and the chart is not zoomable, so it cannot be moved by accident.
+volatility_chart = (
+    alt.Chart(volatility)
+    .mark_bar()
+    .encode(
+        x=alt.X("year:N", title=None),
+        xOffset="currency:N",
+        y=alt.Y("annual_vol_pct:Q", title="Annualised volatility (%)", scale=alt.Scale(domainMin=0)),
+        color=alt.Color("currency:N", title=None),
+        tooltip=["year:N", "currency:N", alt.Tooltip("annual_vol_pct:Q", title="Volatility (%)")],
+    )
+)
+st.altair_chart(volatility_chart, width="stretch")
 st.caption("Computed on full calendar years: this chart does not follow the period filter. 2026 is a partial year.")
 
 
@@ -173,10 +203,10 @@ usd_vs_rate = run_query(
 left, right = st.columns(2)
 with left:
     st.caption("EUR/USD (daily)")
-    st.line_chart(usd_vs_rate["eur_usd"])
+    line_chart(usd_vs_rate[["eur_usd"]], "USD per 1 euro")
 with right:
     st.caption("ECB deposit facility rate (%)")
-    st.line_chart(usd_vs_rate["deposit_rate"])
+    line_chart(usd_vs_rate[["deposit_rate"]], "Deposit rate (%)")
 
 st.caption(
     "Source: ECB Data Portal (EXR and FM datasets) · "
