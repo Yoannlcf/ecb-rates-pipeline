@@ -4,25 +4,52 @@ Interactive dashboard for the ECB rates pipeline.
 Usage (from the project root, with the virtual environment activated):
     streamlit run streamlit_app.py
 
-The dashboard only READS the DuckDB database: run the pipeline first
-(fetch scripts, then load_to_duckdb.py).
+If the DuckDB database is missing or older than MAX_DATA_AGE, the dashboard runs
+the pipeline itself (src/pipeline.py). This is how the online version, which
+starts without any data, gets fresh data from the ECB API.
 """
 
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 import streamlit as st
 
+from src.pipeline import run_pipeline
+from src.run_checks import run_all_checks
+
 DB_FILE = Path("data/ecb.duckdb")
+MAX_DATA_AGE = timedelta(hours=12)
 
 st.set_page_config(page_title="ECB Rates Dashboard", page_icon="💶", layout="wide")
+
+
+# --- Data refresh ------------------------------------------------------------
+# @st.cache_resource(ttl="1h"): this check runs at most once per hour, shared
+# by all visitors, instead of at every click.
+@st.cache_resource(ttl="1h", show_spinner="Downloading the latest data from the ECB API...")
+def ensure_fresh_database() -> datetime:
+    """Run the pipeline if the database is missing or too old; return its last update time."""
+    is_missing = not DB_FILE.exists()
+    is_old = not is_missing and datetime.now() - datetime.fromtimestamp(DB_FILE.stat().st_mtime) > MAX_DATA_AGE
+
+    if is_missing or is_old:
+        try:
+            run_pipeline()
+        except Exception as error:  # e.g. the ECB API is down
+            if is_missing:
+                raise  # no data at all: nothing to show
+            st.warning(f"Could not refresh the data ({error}). Showing the last available version.")
+
+    return datetime.fromtimestamp(DB_FILE.stat().st_mtime)
 
 
 # --- Data access -----------------------------------------------------------
 # @st.cache_data keeps the result in memory: Streamlit re-runs the whole script
 # at every click, so without the cache we would query the database each time.
-@st.cache_data
+# ttl="1h" makes sure new data shows up after a refresh.
+@st.cache_data(ttl="1h")
 def run_query(query: str, params: tuple = ()) -> pd.DataFrame:
     con = duckdb.connect(str(DB_FILE), read_only=True)
     try:
@@ -31,9 +58,13 @@ def run_query(query: str, params: tuple = ()) -> pd.DataFrame:
         con.close()
 
 
-if not DB_FILE.exists():
-    st.error(f"{DB_FILE} not found. Run the pipeline first (fetch scripts, then load_to_duckdb.py).")
-    st.stop()
+@st.cache_data(ttl="1h")
+def quality_report() -> list[tuple[str, int]]:
+    """(check name, number of problematic rows) for each data quality check."""
+    return [(name, len(problems)) for name, problems in run_all_checks()]
+
+
+last_update = ensure_fresh_database()
 
 fx = run_query("SELECT date, currency, rate FROM raw_exchange_rates ORDER BY date")
 fx["date"] = pd.to_datetime(fx["date"])
@@ -56,6 +87,17 @@ indexed = st.sidebar.toggle(
     help="Currencies have very different levels (JPY ≈ 170, GBP ≈ 0.85). "
     "Indexing them to 100 makes their evolutions comparable on one chart.",
 )
+
+# Data quality status, computed by the same checks as src/run_checks.py
+st.sidebar.header("Data")
+st.sidebar.caption(f"Last update: {last_update:%Y-%m-%d %H:%M}")
+report = quality_report()
+failed = [name for name, nb_problems in report if nb_problems > 0]
+if failed:
+    st.sidebar.error(f"Data quality: {len(report) - len(failed)}/{len(report)} checks passed")
+    st.sidebar.caption("Failed: " + ", ".join(failed))
+else:
+    st.sidebar.success(f"Data quality: {len(report)}/{len(report)} checks passed")
 
 if not selected:
     st.warning("Select at least one currency.")
@@ -111,7 +153,6 @@ volatility_wide = volatility.pivot(index="year", columns="currency", values="ann
 
 # 4. Display, bars side by side
 st.bar_chart(volatility_wide, stack=False)
-
 st.caption("Computed on full calendar years: this chart does not follow the period filter. 2026 is a partial year.")
 
 

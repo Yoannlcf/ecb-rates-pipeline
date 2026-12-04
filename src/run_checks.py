@@ -10,40 +10,49 @@ Usage (from the project root, with the virtual environment activated):
 
 The script exits with code 1 if at least one check fails, so it can later be
 used to stop an automated pipeline (CI, Prefect...) when the data is bad.
+The dashboard reuses run_all_checks() to display the data quality status.
 """
 
 import sys
 from pathlib import Path
 
 import duckdb
+import pandas as pd
 
 DB_FILE = Path("data/ecb.duckdb")
 CHECKS_DIR = Path("sql/checks")
 
 
-def main() -> None:
+def run_all_checks() -> list[tuple[str, pd.DataFrame]]:
+    """Run each check and return a list of (file name, problematic rows)."""
     check_files = sorted(CHECKS_DIR.glob("*.sql"))
     if not check_files:
-        raise SystemExit(f"No .sql file found in {CHECKS_DIR}/")
+        raise FileNotFoundError(f"No .sql file found in {CHECKS_DIR}/")
 
     con = duckdb.connect(str(DB_FILE), read_only=True)
+    try:
+        return [
+            (check_file.name, con.execute(check_file.read_text(encoding="utf-8")).df())
+            for check_file in check_files
+        ]
+    finally:
+        con.close()
+
+
+def main() -> None:
+    results = run_all_checks()
     failures = 0
 
-    for check_file in check_files:
-        query = check_file.read_text(encoding="utf-8")
-        result = con.execute(query).df()  # problematic rows as a pandas DataFrame
-
-        if result.empty:
-            print(f"PASS  {check_file.name}")
+    for name, problems in results:
+        if problems.empty:
+            print(f"PASS  {name}")
         else:
             failures += 1
-            print(f"FAIL  {check_file.name}  ({len(result)} problematic rows)")
-            print(result.head(10).to_string(index=False))
+            print(f"FAIL  {name}  ({len(problems)} problematic rows)")
+            print(problems.head(10).to_string(index=False))
             print()
 
-    con.close()
-
-    print(f"\n{len(check_files) - failures}/{len(check_files)} checks passed")
+    print(f"\n{len(results) - failures}/{len(results)} checks passed")
     if failures:
         sys.exit(1)
 
