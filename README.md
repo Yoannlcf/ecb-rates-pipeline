@@ -1,6 +1,6 @@
 # ECB Exchange Rates Pipeline
 
-A data pipeline that collects daily euro exchange rates from the **European Central Bank (ECB) API**, loads them into a **DuckDB** database, checks their quality and analyses them with **SQL**.
+A data pipeline that collects daily euro exchange rates and the ECB deposit facility rate from the **European Central Bank (ECB) API**, loads them into a **DuckDB** database, checks their quality and analyses them with **SQL**.
 
 > Personal project built to learn data engineering on real financial data.
 > Status: **V1 in progress** (see [Roadmap](#roadmap)).
@@ -13,8 +13,10 @@ Python · pandas · requests · DuckDB · SQL · Git
 
 ```mermaid
 flowchart LR
-    A[ECB Data Portal API] -->|fetch_ecb.py| B[(Raw CSV<br/>data/raw/)]
-    B -->|load_to_duckdb.py| C[(DuckDB<br/>raw_exchange_rates)]
+    A[ECB Data Portal API] -->|fetch_ecb.py| B[(Raw CSV<br/>exchange rates)]
+    A -->|fetch_ecb_interest_rates.py| F[(Raw CSV<br/>interest rates)]
+    B -->|load_to_duckdb.py| C[(DuckDB<br/>raw_exchange_rates<br/>raw_interest_rates)]
+    F -->|load_to_duckdb.py| C
     C -->|run_checks.py + sql/checks/*.sql| E{Data quality checks}
     C -->|run_query.py + sql/*.sql| D[Analysis results]
 ```
@@ -22,7 +24,8 @@ flowchart LR
 | Step | Script | What it does |
 |------|--------|--------------|
 | Extract | `src/fetch_ecb.py` | Calls the ECB API (`EXR` dataset) for daily EUR→USD, GBP, JPY and CHF reference rates since 2024 and keeps only the useful columns. |
-| Load | `src/load_to_duckdb.py` | Loads the raw CSV into a local DuckDB table. Safe to re-run (`CREATE OR REPLACE`). |
+| Extract | `src/fetch_ecb_interest_rates.py` | Calls the ECB API (`FM` dataset) for the full history of the deposit facility rate, the main ECB policy rate. |
+| Load | `src/load_to_duckdb.py` | Loads both raw CSV files into local DuckDB tables. Safe to re-run (`CREATE OR REPLACE`). |
 | Check | `src/run_checks.py` | Runs the data quality checks in `sql/checks/` (duplicates, nulls, gaps, outliers, freshness). Exits with an error if one fails. |
 | Analyse | `src/run_query.py` | Runs any SQL file from `sql/` and prints the result. |
 
@@ -50,10 +53,11 @@ python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-python src/fetch_ecb.py          # 1. download the data
-python src/load_to_duckdb.py     # 2. load it into DuckDB
-python src/run_checks.py         # 3. check data quality
-python src/run_query.py sql/01_overview.sql   # 4. run a query
+python src/fetch_ecb.py                  # 1. download exchange rates
+python src/fetch_ecb_interest_rates.py   # 2. download the ECB deposit rate
+python src/load_to_duckdb.py             # 3. load both into DuckDB
+python src/run_checks.py                 # 4. check data quality
+python src/run_query.py sql/01_overview.sql   # 5. run a query
 ```
 
 ## Data quality checks
@@ -90,6 +94,8 @@ PASS  06_data_is_fresh.sql
 | `04_yearly_range.sql` | How much did each currency move within each year? | Multi-column `GROUP BY`, relative change |
 | `05_volatility.sql` | How volatile is each currency, year by year? | Chained CTEs, `STDDEV`, annualisation (×√252) |
 | `06_chf_crisis_days.sql` | Did the Swiss franc act as a safe haven on crisis days? | `WHERE ... IN (...)` filter on key dates |
+| `07_asof_join.sql` | Which ECB rate was in effect on a given day? | `ASOF JOIN` between two tables |
+| `08_monthly_fx_vs_rates.sql` | How did EUR/USD evolve compared with the ECB deposit rate? | `ASOF JOIN` in a CTE, monthly `MIN` / `MAX` to spot rate decisions |
 
 Example output of `03_biggest_daily_moves.sql`:
 
@@ -149,6 +155,15 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
   about 4 times the franc's usual daily volatility in 2024 (0.34%), which shows how
   exceptional these days were.
   *Source: [Reuters, 4 April 2025](https://fidelity.com/news/article/default/202504040655RTRSNEWSCOMBINED_L2N3QI083_1)*
+- **ECB rates and EUR/USD do not move the way basic theory suggests.** The ECB cut its
+  deposit rate eight times between June 2024 and June 2025 (from 4.00% to 2.00%), yet the
+  monthly average EUR/USD rose from 1.04 in January 2025 to 1.17 in July 2025. It then
+  raised the rate twice in 2026 (to 2.25% in June and 2.50% in September), while EUR/USD
+  fell from 1.18 in February to 1.09 in December. A single policy rate is not enough to
+  explain an exchange rate: what matters is the gap with US rates, along with other
+  factors such as the 2025 tariff shock. Adding US Federal Reserve rates is a next step
+  to test this.
+  *Data: ECB Data Portal, `FM` dataset (deposit facility rate), query `08_monthly_fx_vs_rates.sql`*
 
 ## Roadmap
 
@@ -156,13 +171,15 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
 - [x] Load into DuckDB and write first SQL analyses
 - [x] Data quality checks (duplicates, nulls, gaps, outliers, freshness)
 - [x] Fourth currency (CHF) and volatility analysis
-- [ ] Add interest rates (ECB key rates)
+- [x] Add interest rates (ECB deposit facility rate) and join them with exchange rates
 - [ ] Streamlit dashboard
+- [ ] Compare with US Federal Reserve rates
 - [ ] V2: Docker, dbt models, Prefect orchestration, automated tests
 
 ## Data source
 
-Exchange rates: [ECB Data Portal](https://data.ecb.europa.eu/) – European Central Bank, `EXR` dataset (euro foreign exchange reference rates).
+- Exchange rates: [ECB Data Portal](https://data.ecb.europa.eu/) – European Central Bank, `EXR` dataset (euro foreign exchange reference rates).
+- Interest rates: [ECB Data Portal](https://data.ecb.europa.eu/) – European Central Bank, `FM` dataset (deposit facility rate).
 
 ## Author
 
