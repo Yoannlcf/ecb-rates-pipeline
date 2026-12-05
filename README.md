@@ -1,9 +1,11 @@
 # ECB Exchange Rates Pipeline
 
+[![Tests](https://github.com/Yoannlcf/ecb-rates-pipeline/actions/workflows/tests.yml/badge.svg)](https://github.com/Yoannlcf/ecb-rates-pipeline/actions/workflows/tests.yml)
+
 A data pipeline that collects daily euro exchange rates and the ECB deposit facility rate from the **European Central Bank (ECB) API**, loads them into a **DuckDB** database, checks their quality and analyses them with **SQL**.
 
 > Personal project built to learn data engineering on real financial data.
-> Status: **V1 complete** (see [Roadmap](#roadmap)).
+> Status: **V1 complete**, V2 in progress: automated tests and CI done (see [Roadmap](#roadmap)).
 
 **🔗 Live dashboard: [ecb-rates-yoann.streamlit.app](https://ecb-rates-yoann.streamlit.app/)**
 
@@ -11,7 +13,7 @@ A data pipeline that collects daily euro exchange rates and the ECB deposit faci
 
 ## Tech stack
 
-Python · pandas · requests · DuckDB · SQL · Streamlit · Git
+Python · pandas · requests · DuckDB · SQL · Streamlit · Git · pytest · GitHub Actions
 
 ## Architecture
 
@@ -44,9 +46,13 @@ ecb-rates-pipeline/
 ├── sql/                 # Analytical SQL queries
 │   └── checks/          # Data quality checks
 ├── docs/                # Images for this README
+├── tests/               # pytest tests (quality checks, extract functions)
+├── .github/workflows/   # CI: runs the tests on every push
 ├── data/                # Generated locally, not versioned
 ├── streamlit_app.py     # Dashboard
 ├── requirements.txt
+├── requirements-dev.txt # + pytest, for development
+├── pyproject.toml       # pytest settings
 └── README.md
 ```
 
@@ -90,6 +96,18 @@ PASS  05_no_extreme_moves.sql
 PASS  06_data_is_fresh.sql
 
 6/6 checks passed
+```
+
+## Automated tests
+
+The project is tested with **pytest**, and **GitHub Actions** runs the tests on every push.
+
+- `tests/test_checks.py` tests the quality checks themselves: each check runs on a small in-memory DuckDB table. It must pass on clean data and fail on a deliberately broken row (duplicate, null, negative rate, gap, extreme move, old data).
+- `tests/test_fetch.py` tests the extract functions with a fake ECB API response (mocking), so the tests are fast, work offline and always give the same result.
+
+```bash
+pip install -r requirements-dev.txt
+pytest -v
 ```
 
 ## SQL analyses
@@ -181,8 +199,8 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
 - [x] Fourth currency (CHF) and volatility analysis
 - [x] Add interest rates (ECB deposit facility rate) and join them with exchange rates
 - [x] Streamlit dashboard, deployed online with automatic data refresh
-- [ ] Compare with US Federal Reserve rates
-- [ ] V2: Docker, dbt models, Prefect orchestration, automated tests
+- [x] V2: automated tests (pytest) and CI (GitHub Actions)
+- [ ] V2: Docker, dbt models, Prefect orchestration
 
 ## Data source
 
