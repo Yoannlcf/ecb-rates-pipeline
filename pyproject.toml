@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+# Run pytest from the project root: "src" becomes importable and only tests/ is searched.
+pythonpath = ["."]
+testpaths = ["tests"]

@@ -1,0 +1,3 @@
+# Tools needed to develop and test the project (not needed by the online dashboard).
+-r requirements.txt
+pytest==9.2.0
