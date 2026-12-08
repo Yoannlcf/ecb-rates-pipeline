@@ -4,8 +4,9 @@ Interactive dashboard for the ECB rates pipeline.
 Usage (from the project root, with the virtual environment activated):
     streamlit run streamlit_app.py
 
-If the DuckDB database is missing or older than MAX_DATA_AGE, the dashboard runs
-the pipeline itself (src/pipeline.py). This is how the online version, which
+The dashboard reads the mart tables built by dbt (ecb_dbt/models/marts/).
+If the DuckDB database is missing, older than MAX_DATA_AGE or has no mart tables yet,
+the dashboard runs the pipeline itself (src/pipeline.py). This is how the online version, which
 starts without any data, gets fresh data from the ECB API.
 """
 
@@ -26,21 +27,38 @@ MAX_DATA_AGE = timedelta(hours=12)
 st.set_page_config(page_title="ECB Rates Dashboard", page_icon="💶", layout="wide")
 
 
+def has_mart_tables() -> bool:
+    """True if dbt has already built the tables the dashboard reads."""
+    if not DB_FILE.exists():
+        return False
+    con = duckdb.connect(str(DB_FILE), read_only=True)
+    try:
+        found = con.execute(
+            "SELECT COUNT(*) FROM duckdb_tables() WHERE table_name IN ('fct_daily_rates', 'agg_yearly_volatility')"
+        ).fetchall()[0][0]
+    finally:
+        con.close()
+    return found == 2
+
+
 # --- Data refresh ------------------------------------------------------------
 # @st.cache_resource(ttl="1h"): this check runs at most once per hour, shared
 # by all visitors, instead of at every click.
 @st.cache_resource(ttl="1h", show_spinner="Downloading the latest data from the ECB API...")
 def ensure_fresh_database() -> datetime:
-    """Run the pipeline if the database is missing or too old; return its last update time."""
+    """Run the pipeline if the database is missing, too old or not built by dbt yet;
+    return its last update time."""
     is_missing = not DB_FILE.exists()
     is_old = not is_missing and datetime.now() - datetime.fromtimestamp(DB_FILE.stat().st_mtime) > MAX_DATA_AGE
 
-    if is_missing or is_old:
+    no_marts = not has_mart_tables()
+
+    if is_missing or is_old or no_marts:
         try:
             run_pipeline()
         except Exception as error:  # e.g. the ECB API is down
-            if is_missing:
-                raise  # no data at all: nothing to show
+            if is_missing or no_marts:
+                raise  # no usable data at all: nothing to show
             st.warning(f"Could not refresh the data ({error}). Showing the last available version.")
 
     return datetime.fromtimestamp(DB_FILE.stat().st_mtime)
@@ -84,7 +102,7 @@ def line_chart(wide: pd.DataFrame, y_title: str) -> None:
 
 last_update = ensure_fresh_database()
 
-fx = run_query("SELECT date, currency, rate FROM raw_exchange_rates ORDER BY date")
+fx = run_query("SELECT rate_date AS date, currency, rate FROM fct_daily_rates ORDER BY date")
 fx["date"] = pd.to_datetime(fx["date"])
 
 
@@ -162,8 +180,8 @@ line_chart(wide, "Index (base 100)" if indexed else "Units per 1 euro")
 # --- Chart 2: annualised volatility --------------------------------------------
 st.subheader("Annualised volatility")
 
-# 1. Run the existing SQL file (one single place for the volatility logic)
-volatility = run_query(Path("sql/05_volatility.sql").read_text(encoding="utf-8"))
+# 1. Read the volatility table built by dbt (models/marts/agg_yearly_volatility.sql)
+volatility = run_query("SELECT * FROM agg_yearly_volatility ORDER BY currency, year")
 
 # 2. Keep only the currencies selected in the sidebar
 volatility = volatility[volatility["currency"].isin(selected)]
@@ -191,11 +209,10 @@ st.subheader("EUR/USD vs ECB deposit rate")
 
 usd_vs_rate = run_query(
     """
-    SELECT fx.date, fx.rate AS eur_usd, ir.deposit_rate
-    FROM raw_exchange_rates AS fx
-    ASOF JOIN raw_interest_rates AS ir ON fx.date >= ir.date
-    WHERE fx.currency = 'USD' AND fx.date BETWEEN ? AND ?
-    ORDER BY fx.date
+    SELECT rate_date AS date, rate AS eur_usd, deposit_rate
+    FROM fct_daily_rates
+    WHERE currency = 'USD' AND rate_date BETWEEN ? AND ?
+    ORDER BY rate_date
     """,
     (start, end),
 ).set_index("date")

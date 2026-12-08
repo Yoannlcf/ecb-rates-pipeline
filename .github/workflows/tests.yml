@@ -25,3 +25,6 @@ jobs:
 
       - name: Run the tests
         run: python -m pytest -v
+
+      - name: Check that the dbt project compiles
+        run: dbt parse --project-dir ecb_dbt --profiles-dir ecb_dbt

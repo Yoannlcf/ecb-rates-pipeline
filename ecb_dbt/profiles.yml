@@ -4,5 +4,8 @@ ecb_rates:
   outputs:
     dev:
       type: duckdb
-      path: ../data/ecb.duckdb   # same database as the Python pipeline
+      # Same database as the Python pipeline. The path is read from the DUCKDB_PATH
+      # environment variable when it exists (set by src/run_dbt.py); otherwise the
+      # default works when dbt is launched from the ecb_dbt/ folder.
+      path: "{{ env_var('DUCKDB_PATH', '../data/ecb.duckdb') }}"
       threads: 4

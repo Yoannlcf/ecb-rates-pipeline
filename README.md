@@ -2,10 +2,10 @@
 
 [![Tests](https://github.com/Yoannlcf/ecb-rates-pipeline/actions/workflows/tests.yml/badge.svg)](https://github.com/Yoannlcf/ecb-rates-pipeline/actions/workflows/tests.yml)
 
-A data pipeline that collects daily euro exchange rates and the ECB deposit facility rate from the **European Central Bank (ECB) API**, loads them into a **DuckDB** database, checks their quality and analyses them with **SQL**.
+A data pipeline that collects daily euro exchange rates and the ECB deposit facility rate from the **European Central Bank (ECB) API**, loads them into a **DuckDB** database, transforms them with **dbt**, checks their quality and analyses them with **SQL**.
 
 > Personal project built to learn data engineering on real financial data.
-> Status: **V1 complete**, V2 in progress: automated tests, CI and Docker done (see [Roadmap](#roadmap)).
+> Status: **V1 complete**, V2 in progress: automated tests, CI, Docker and dbt done (see [Roadmap](#roadmap)).
 
 **🔗 Live dashboard: [ecb-rates-yoann.streamlit.app](https://ecb-rates-yoann.streamlit.app/)**
 
@@ -13,7 +13,7 @@ A data pipeline that collects daily euro exchange rates and the ECB deposit faci
 
 ## Tech stack
 
-Python · pandas · requests · DuckDB · SQL · Streamlit · Git · pytest · GitHub Actions · Docker
+Python · pandas · requests · DuckDB · SQL · dbt · Streamlit · Git · pytest · GitHub Actions · Docker
 
 ## Architecture
 
@@ -25,7 +25,8 @@ flowchart LR
     F -->|load_to_duckdb.py| C
     C -->|run_checks.py + sql/checks/*.sql| E{Data quality checks}
     C -->|run_query.py + sql/*.sql| D[Analysis results]
-    C -->|streamlit_app.py| G[Online dashboard]
+    C -->|dbt build| H[(dbt marts<br/>fct_daily_rates<br/>agg_yearly_volatility)]
+    H -->|streamlit_app.py| G[Online dashboard]
 ```
 
 | Step | Script | What it does |
@@ -33,9 +34,10 @@ flowchart LR
 | Extract | `src/fetch_ecb.py` | Calls the ECB API (`EXR` dataset) for daily EUR→USD, GBP, JPY and CHF reference rates since 2024 and keeps only the useful columns. |
 | Extract | `src/fetch_ecb_interest_rates.py` | Calls the ECB API (`FM` dataset) for the full history of the deposit facility rate, the main ECB policy rate. |
 | Load | `src/load_to_duckdb.py` | Loads both raw CSV files into local DuckDB tables. Safe to re-run (`CREATE OR REPLACE`). |
+| Transform | `src/run_dbt.py` + `ecb_dbt/` | Runs `dbt build`: staging views, then the mart tables read by the dashboard, with 14 data tests. |
 | Check | `src/run_checks.py` | Runs the data quality checks in `sql/checks/` (duplicates, nulls, gaps, outliers, freshness). Exits with an error if one fails. |
 | Analyse | `src/run_query.py` | Runs any SQL file from `sql/` and prints the result. |
-| Orchestrate | `src/pipeline.py` | Runs extraction and loading in one command. |
+| Orchestrate | `src/pipeline.py` | Runs extraction, loading and the dbt build in one command. |
 | Visualise | `streamlit_app.py` | Interactive dashboard. Runs the pipeline itself when the data is missing or older than 12 hours, and shows the data quality status. |
 
 ## Project structure
@@ -43,6 +45,7 @@ flowchart LR
 ```
 ecb-rates-pipeline/
 ├── src/                 # Python scripts (extract, load, checks, pipeline, query runner)
+├── ecb_dbt/             # dbt project: staging and mart models, data tests
 ├── sql/                 # Analytical SQL queries
 │   └── checks/          # Data quality checks
 ├── docs/                # Images for this README
@@ -84,7 +87,7 @@ python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-python -m src.pipeline                   # 1. download both sources and load them into DuckDB
+python -m src.pipeline                   # 1. download both sources, load them into DuckDB, run dbt
 python src/run_checks.py                 # 2. check data quality
 python src/run_query.py sql/01_overview.sql   # 3. run a query
 streamlit run streamlit_app.py           # 4. open the dashboard
@@ -114,9 +117,28 @@ PASS  06_data_is_fresh.sql
 6/6 checks passed
 ```
 
+## dbt models
+
+The `ecb_dbt/` project turns the raw tables into clean, tested tables. dbt builds the models in dependency order, using `ref()`.
+
+| Layer | Model | Materialisation | Content |
+|-------|-------|-----------------|---------|
+| Staging | `stg_exchange_rates` | view | Typed and cleaned exchange rates, with a `rate_id` key (currency + date) |
+| Staging | `stg_interest_rates` | view | Typed and cleaned ECB deposit rate |
+| Mart | `fct_daily_rates` | table | One row per day and currency: rate, daily % change (`LAG`) and deposit rate in effect (`ASOF JOIN`) |
+| Mart | `agg_yearly_volatility` | table | Annualised volatility per currency and year |
+
+The dashboard reads only the mart tables. The 14 data tests (`unique`, `not_null`, `accepted_values` and a custom test on extreme moves) run with every build:
+
+```bash
+cd ecb_dbt
+dbt build --profiles-dir .
+dbt docs generate --profiles-dir . && dbt docs serve --profiles-dir .   # documentation and lineage graph
+```
+
 ## Automated tests
 
-The project is tested with **pytest**, and **GitHub Actions** runs the tests on every push.
+The project is tested with **pytest**, and **GitHub Actions** runs the tests on every push. The CI also checks that the dbt project compiles (`dbt parse`).
 
 - `tests/test_checks.py` tests the quality checks themselves: each check runs on a small in-memory DuckDB table. It must pass on clean data and fail on a deliberately broken row (duplicate, null, negative rate, gap, extreme move, old data).
 - `tests/test_fetch.py` tests the extract functions with a fake ECB API response (mocking), so the tests are fast, work offline and always give the same result.
@@ -217,7 +239,8 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
 - [x] Streamlit dashboard, deployed online with automatic data refresh
 - [x] V2: automated tests (pytest) and CI (GitHub Actions)
 - [x] V2: Docker image and Docker Compose
-- [ ] V2: dbt models, Prefect orchestration
+- [x] V2: dbt models (staging and marts) with data tests, used by the dashboard
+- [ ] V2: Prefect orchestration
 
 ## Data source
 
