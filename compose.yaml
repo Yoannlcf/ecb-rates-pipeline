@@ -1,0 +1,11 @@
+# Start the project with a single command: docker compose up
+services:
+  dashboard:
+    build: .                 # build the image from the Dockerfile in this folder
+    ports:
+      - "8501:8501"          # port on your Mac : port in the container
+    volumes:
+      - ecb-data:/app/data   # keep the DuckDB database when the container is recreated
+
+volumes:
+  ecb-data:

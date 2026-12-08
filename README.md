@@ -5,7 +5,7 @@
 A data pipeline that collects daily euro exchange rates and the ECB deposit facility rate from the **European Central Bank (ECB) API**, loads them into a **DuckDB** database, checks their quality and analyses them with **SQL**.
 
 > Personal project built to learn data engineering on real financial data.
-> Status: **V1 complete**, V2 in progress: automated tests and CI done (see [Roadmap](#roadmap)).
+> Status: **V1 complete**, V2 in progress: automated tests, CI and Docker done (see [Roadmap](#roadmap)).
 
 **🔗 Live dashboard: [ecb-rates-yoann.streamlit.app](https://ecb-rates-yoann.streamlit.app/)**
 
@@ -13,7 +13,7 @@ A data pipeline that collects daily euro exchange rates and the ECB deposit faci
 
 ## Tech stack
 
-Python · pandas · requests · DuckDB · SQL · Streamlit · Git · pytest · GitHub Actions
+Python · pandas · requests · DuckDB · SQL · Streamlit · Git · pytest · GitHub Actions · Docker
 
 ## Architecture
 
@@ -53,10 +53,26 @@ ecb-rates-pipeline/
 ├── requirements.txt
 ├── requirements-dev.txt # + pytest, for development
 ├── pyproject.toml       # pytest settings
+├── Dockerfile           # Image recipe: Python 3.14 + libraries + code
+├── compose.yaml         # One-command start, with a volume for the data
 └── README.md
 ```
 
 ## Getting started
+
+### Option 1: with Docker (recommended)
+
+Requirements: Docker Desktop. Nothing else to install.
+
+```bash
+git clone https://github.com/Yoannlcf/ecb-rates-pipeline.git
+cd ecb-rates-pipeline
+docker compose up --build
+```
+
+Then open http://localhost:8501. On first start, the dashboard downloads the data from the ECB API. The data is kept in a Docker volume, so it survives restarts.
+
+### Option 2: with a local Python environment
 
 Requirements: Python 3.12+ and Git. No API key is needed.
 
@@ -200,7 +216,8 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
 - [x] Add interest rates (ECB deposit facility rate) and join them with exchange rates
 - [x] Streamlit dashboard, deployed online with automatic data refresh
 - [x] V2: automated tests (pytest) and CI (GitHub Actions)
-- [ ] V2: Docker, dbt models, Prefect orchestration
+- [x] V2: Docker image and Docker Compose
+- [ ] V2: dbt models, Prefect orchestration
 
 ## Data source
 
