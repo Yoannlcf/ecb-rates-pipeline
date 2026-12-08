@@ -1,0 +1,27 @@
+version: 2
+
+models:
+  - name: stg_exchange_rates
+    description: Cleaned daily exchange rates, one row per day and currency.
+    columns:
+      - name: rate_id
+        description: Currency and date, e.g. USD_2025-04-03.
+        data_tests: [unique, not_null]
+      - name: rate_date
+        data_tests: [not_null]
+      - name: currency
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["USD", "GBP", "JPY", "CHF"]
+      - name: rate
+        data_tests: [not_null]
+
+  - name: stg_interest_rates
+    description: Cleaned ECB deposit facility rate, one row per day.
+    columns:
+      - name: rate_date
+        data_tests: [unique, not_null]
+      - name: deposit_rate
+        data_tests: [not_null]

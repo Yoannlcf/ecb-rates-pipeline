@@ -1,0 +1,8 @@
+# How dbt connects to the database. DuckDB is a single local file: no server, no password.
+ecb_rates:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: ../data/ecb.duckdb   # same database as the Python pipeline
+      threads: 4

@@ -1,0 +1,17 @@
+version: 2
+
+models:
+  - name: fct_daily_rates
+    description: One row per day and currency, with the daily change and the ECB deposit rate in effect.
+    columns:
+      - name: rate_id
+        data_tests: [unique, not_null]
+      - name: deposit_rate
+        description: Rate set at the last ECB decision on or before rate_date.
+        data_tests: [not_null]
+
+  - name: agg_yearly_volatility
+    description: Annualised volatility per currency and year.
+    columns:
+      - name: annual_vol_pct
+        data_tests: [not_null]

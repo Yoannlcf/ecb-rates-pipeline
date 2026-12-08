@@ -1,0 +1,12 @@
+# Sources = the raw tables loaded by src/load_to_duckdb.py.
+# dbt does not create them: it only reads them, with {{ source(...) }}.
+version: 2
+
+sources:
+  - name: raw
+    schema: main
+    tables:
+      - name: raw_exchange_rates
+        description: Daily euro reference rates, one row per day and currency (ECB, EXR dataset).
+      - name: raw_interest_rates
+        description: ECB deposit facility rate, one row per day (ECB, FM dataset).
