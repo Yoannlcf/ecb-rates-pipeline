@@ -5,7 +5,7 @@
 A data pipeline that collects daily euro exchange rates and the ECB deposit facility rate from the **European Central Bank (ECB) API**, loads them into a **DuckDB** database, transforms them with **dbt**, checks their quality and analyses them with **SQL**.
 
 > Personal project built to learn data engineering on real financial data.
-> Status: **V1 complete**, V2 in progress: automated tests, CI, Docker and dbt done (see [Roadmap](#roadmap)).
+> Status: **V2 complete**: automated tests, CI, Docker, dbt and Prefect orchestration (see [Roadmap](#roadmap)).
 
 **🔗 Live dashboard: [ecb-rates-yoann.streamlit.app](https://ecb-rates-yoann.streamlit.app/)**
 
@@ -13,7 +13,7 @@ A data pipeline that collects daily euro exchange rates and the ECB deposit faci
 
 ## Tech stack
 
-Python · pandas · requests · DuckDB · SQL · dbt · Streamlit · Git · pytest · GitHub Actions · Docker
+Python · pandas · requests · DuckDB · SQL · dbt · Prefect · Streamlit · Git · pytest · GitHub Actions · Docker
 
 ## Architecture
 
@@ -37,14 +37,15 @@ flowchart LR
 | Transform | `src/run_dbt.py` + `ecb_dbt/` | Runs `dbt build`: staging views, then the mart tables read by the dashboard, with 14 data tests. |
 | Check | `src/run_checks.py` | Runs the data quality checks in `sql/checks/` (duplicates, nulls, gaps, outliers, freshness). Exits with an error if one fails. |
 | Analyse | `src/run_query.py` | Runs any SQL file from `sql/` and prints the result. |
-| Orchestrate | `src/pipeline.py` | Runs extraction, loading and the dbt build in one command. |
+| Orchestrate | `src/pipeline.py` | Runs extraction, loading and the dbt build in one command (used by the dashboard). |
+| Orchestrate | `src/flow.py` | The same pipeline as a Prefect flow: retries on API errors, quality gate before dbt, daily schedule. |
 | Visualise | `streamlit_app.py` | Interactive dashboard. Runs the pipeline itself when the data is missing or older than 12 hours, and shows the data quality status. |
 
 ## Project structure
 
 ```
 ecb-rates-pipeline/
-├── src/                 # Python scripts (extract, load, checks, pipeline, query runner)
+├── src/                 # Python scripts (extract, load, checks, dbt, pipeline, Prefect flow)
 ├── ecb_dbt/             # dbt project: staging and mart models, data tests
 ├── sql/                 # Analytical SQL queries
 │   └── checks/          # Data quality checks
@@ -135,6 +136,26 @@ cd ecb_dbt
 dbt build --profiles-dir .
 dbt docs generate --profiles-dir . && dbt docs serve --profiles-dir .   # documentation and lineage graph
 ```
+
+## Orchestration with Prefect
+
+`src/flow.py` runs the pipeline as a **Prefect flow**. Each step is a task, tracked separately in the Prefect UI:
+
+- the two extractions run **in parallel** and are **retried** 3 times, 60 seconds apart, if the ECB API fails;
+- the 6 quality checks run **before dbt**: bad raw data stops the flow, so no model is built on top of it;
+- the flow is **scheduled** every weekday at 17:00, Paris time, after the ECB publishes its reference rates (around 16:00).
+
+```bash
+pip install -r requirements-dev.txt
+python -m src.flow                 # run the flow once
+
+# With the Prefect UI (two terminals)
+prefect config set PREFECT_API_URL=http://127.0.0.1:4200/api
+prefect server start               # terminal 1, then open http://127.0.0.1:4200
+python -m src.flow --serve         # terminal 2: runs the flow on its schedule
+```
+
+![Prefect flow run](docs/prefect_run.png)
 
 ## Automated tests
 
@@ -240,7 +261,7 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
 - [x] V2: automated tests (pytest) and CI (GitHub Actions)
 - [x] V2: Docker image and Docker Compose
 - [x] V2: dbt models (staging and marts) with data tests, used by the dashboard
-- [ ] V2: Prefect orchestration
+- [x] V2: Prefect orchestration (retries, quality gate, daily schedule)
 
 ## Data source
 
