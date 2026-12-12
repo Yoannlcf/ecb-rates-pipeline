@@ -9,6 +9,8 @@ A data pipeline that collects daily euro exchange rates and the ECB deposit faci
 
 **🔗 Live dashboard: [ecb-rates-yoann.streamlit.app](https://ecb-rates-yoann.streamlit.app/)**
 
+**📄 Technical documentation** (in French, 19 pages): [docs/documentation_fr.pdf](docs/documentation_fr.pdf)
+
 ![Dashboard screenshot](docs/dashboard.png)
 
 ## Tech stack
@@ -49,7 +51,7 @@ ecb-rates-pipeline/
 ├── ecb_dbt/             # dbt project: staging and mart models, data tests
 ├── sql/                 # Analytical SQL queries
 │   └── checks/          # Data quality checks
-├── docs/                # Images for this README
+├── docs/                # Documentation (PDF) and README images
 ├── tests/               # pytest tests (quality checks, extract functions)
 ├── .github/workflows/   # CI: runs the tests on every push
 ├── data/                # Generated locally, not versioned
@@ -262,6 +264,7 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
 - [x] V2: Docker image and Docker Compose
 - [x] V2: dbt models (staging and marts) with data tests, used by the dashboard
 - [x] V2: Prefect orchestration (retries, quality gate, daily schedule)
+- [x] Technical documentation in French (LaTeX, 19 pages)
 
 ## Data source
 
