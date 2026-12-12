@@ -24,7 +24,7 @@ from src.run_checks import run_all_checks
 DB_FILE = Path("data/ecb.duckdb")
 MAX_DATA_AGE = timedelta(hours=12)
 
-st.set_page_config(page_title="ECB Rates Dashboard", page_icon="💶", layout="wide")
+st.set_page_config(page_title="ECB Rates Dashboard", layout="wide")
 
 
 def has_mart_tables() -> bool:
@@ -144,7 +144,7 @@ filtered = fx[mask]
 
 
 # --- Header and latest rates -----------------------------------------------
-st.title("💶 ECB Exchange Rates Dashboard")
+st.title("ECB Exchange Rates Dashboard")
 st.caption(
     "Daily euro reference rates and ECB deposit facility rate, "
     "from the ECB Data Portal. Rates are expressed as units of foreign currency per 1 euro."
