@@ -40,7 +40,7 @@ flowchart LR
 | Check | `src/run_checks.py` | Runs the data quality checks in `sql/checks/` (duplicates, nulls, gaps, outliers, freshness). Exits with an error if one fails. |
 | Analyse | `src/run_query.py` | Runs any SQL file from `sql/` and prints the result. |
 | Orchestrate | `src/pipeline.py` | Runs extraction, loading and the dbt build in one command (used by the dashboard). |
-| Orchestrate | `src/flow.py` | The same pipeline as a Prefect flow: retries on API errors, quality gate before dbt, daily schedule. |
+| Orchestrate | `src/flow.py` | The same pipeline as a Prefect flow: retries on API errors, quality gate before dbt, optional weekday schedule (`--serve`). |
 | Visualise | `streamlit_app.py` | Interactive dashboard. Runs the pipeline itself when the data is missing or older than 12 hours, and shows the data quality status. |
 
 ## Project structure
@@ -145,7 +145,9 @@ dbt docs generate --profiles-dir . && dbt docs serve --profiles-dir .   # docume
 
 - the two extractions run **in parallel** and are **retried** 3 times, 60 seconds apart, if the ECB API fails;
 - the 6 quality checks run **before dbt**: bad raw data stops the flow, so no model is built on top of it;
-- the flow is **scheduled** every weekday at 17:00, Paris time, after the ECB publishes its reference rates (around 16:00).
+- the flow **can run on a schedule**, every weekday at 17:00, Paris time, after the ECB publishes its reference rates (around 16:00). Prefect only starts it while `python -m src.flow --serve` is running, so today it depends on my computer being on.
+
+The online dashboard does not use this schedule: it runs `src/pipeline.py` itself when its data is missing or older than 12 hours. A scheduled run on GitHub Actions is the next step (see [Roadmap](#roadmap)).
 
 ```bash
 pip install -r requirements-dev.txt
@@ -245,7 +247,7 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
 - **ECB rates and EUR/USD do not move the way basic theory suggests.** The ECB cut its
   deposit rate eight times between June 2024 and June 2025 (from 4.00% to 2.00%), yet the
   monthly average EUR/USD rose from 1.04 in January 2025 to 1.17 in July 2025. It then
-  raised the rate twice in 2026 (to 2.25% in June and 2.50% in September), while EUR/USD
+  raised the rate three times in 2026 (to 2.25% in June, 2.50% in September and 2.75% on 23 December), while EUR/USD
   fell from 1.18 in February to 1.09 in December. A single policy rate is not enough to
   explain an exchange rate: what matters is the gap with US rates, along with other
   factors such as the 2025 tariff shock. Adding US Federal Reserve rates is a next step
@@ -263,8 +265,10 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
 - [x] V2: automated tests (pytest) and CI (GitHub Actions)
 - [x] V2: Docker image and Docker Compose
 - [x] V2: dbt models (staging and marts) with data tests, used by the dashboard
-- [x] V2: Prefect orchestration (retries, quality gate, daily schedule)
+- [x] V2: Prefect orchestration (retries, quality gate, weekday schedule on my computer)
 - [x] Technical documentation in French (LaTeX, 19 pages)
+- [ ] Scheduled run on GitHub Actions, so that the pipeline no longer depends on my computer
+- [ ] Quality checks on `raw_interest_rates`, and the quality gate in `src/pipeline.py` too
 
 ## Data source
 
@@ -273,5 +277,5 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
 
 ## Author
 
-**Yoann Lehong Cheffson** – Engineering student at EFREI Paris, looking for a data engineering apprenticeship (September 2027).
-[GitHub](https://github.com/Yoannlcf)
+**Yoann Lehong Cheffson** – Engineering student at EFREI Paris, looking for a 24-month data engineering apprenticeship from September 2027.
+[Portfolio](https://yoannlcf.github.io) · [GitHub](https://github.com/Yoannlcf)
