@@ -8,9 +8,9 @@ Convention: each check is a SELECT that returns the *problematic* rows.
 Usage (from the project root, with the virtual environment activated):
     python src/run_checks.py
 
-The script exits with code 1 if at least one check fails, so it can later be
-used to stop an automated pipeline (CI, Prefect...) when the data is bad.
-The dashboard reuses run_all_checks() to display the data quality status.
+The script exits with code 1 if at least one check fails. The pipeline calls
+stop_if_a_check_fails() before dbt, and the dashboard reuses run_all_checks()
+to display the data quality status.
 """
 
 import sys
@@ -37,6 +37,15 @@ def run_all_checks() -> list[tuple[str, pd.DataFrame]]:
         ]
     finally:
         con.close()
+
+
+def stop_if_a_check_fails() -> None:
+    """Quality gate: raise an error if the raw data is bad, so that dbt never builds on top of it."""
+    results = run_all_checks()
+    failed = [name for name, problems in results if not problems.empty]
+    print(f"{len(results) - len(failed)}/{len(results)} quality checks passed")
+    if failed:
+        raise ValueError(f"Data quality checks failed: {', '.join(failed)}")
 
 
 def main() -> None:

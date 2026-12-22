@@ -1,15 +1,16 @@
 # ECB Exchange Rates Pipeline
 
 [![Tests](https://github.com/Yoannlcf/ecb-rates-pipeline/actions/workflows/tests.yml/badge.svg)](https://github.com/Yoannlcf/ecb-rates-pipeline/actions/workflows/tests.yml)
+[![Daily pipeline](https://github.com/Yoannlcf/ecb-rates-pipeline/actions/workflows/daily.yml/badge.svg)](https://github.com/Yoannlcf/ecb-rates-pipeline/actions/workflows/daily.yml)
 
-A data pipeline that collects daily euro exchange rates and the ECB deposit facility rate from the **European Central Bank (ECB) API**, loads them into a **DuckDB** database, transforms them with **dbt**, checks their quality and analyses them with **SQL**.
+A data pipeline that collects daily euro exchange rates and the three ECB key interest rates from the **European Central Bank (ECB) API**, loads them into a **DuckDB** database, checks their quality, transforms them with **dbt** and analyses them with **SQL**. It runs **every weekday on GitHub Actions**.
 
 > Personal project built to learn data engineering on real financial data.
-> Status: **V2 complete**: automated tests, CI, Docker, dbt and Prefect orchestration (see [Roadmap](#roadmap)).
+> Status: **V2 complete**: automated tests, CI, Docker, dbt, Prefect orchestration and a daily run on GitHub Actions (see [Roadmap](#roadmap)).
 
 **🔗 Live dashboard: [ecb-rates-yoann.streamlit.app](https://ecb-rates-yoann.streamlit.app/)**
 
-**📄 Technical documentation** (in French, 19 pages): [docs/documentation_fr.pdf](docs/documentation_fr.pdf)
+**📄 Technical documentation** (in French, 20 pages): [docs/documentation_fr.pdf](docs/documentation_fr.pdf)
 
 ![Dashboard screenshot](docs/dashboard.png)
 
@@ -22,42 +23,44 @@ Python · pandas · requests · DuckDB · SQL · dbt · Prefect · Streamlit · 
 ```mermaid
 flowchart LR
     A[ECB Data Portal API] -->|fetch_ecb.py| B[(Raw CSV<br/>exchange rates)]
-    A -->|fetch_ecb_interest_rates.py| F[(Raw CSV<br/>interest rates)]
+    A -->|fetch_ecb_interest_rates.py| F[(Raw CSV<br/>key interest rates)]
     B -->|load_to_duckdb.py| C[(DuckDB<br/>raw_exchange_rates<br/>raw_interest_rates)]
     F -->|load_to_duckdb.py| C
-    C -->|run_checks.py + sql/checks/*.sql| E{Data quality checks}
     C -->|run_query.py + sql/*.sql| D[Analysis results]
-    C -->|dbt build| H[(dbt marts<br/>fct_daily_rates<br/>agg_yearly_volatility)]
-    H -->|streamlit_app.py| G[Online dashboard]
+    C -->|run_checks.py + sql/checks/*.sql| E{Data quality checks}
+    E -->|all passed: dbt build| H[(dbt marts<br/>fct_daily_rates<br/>agg_yearly_volatility)]
+    H -->|GitHub Actions, every weekday| R[(GitHub release<br/>ecb.duckdb)]
+    R -->|streamlit_app.py| G[Online dashboard]
 ```
 
 | Step | Script | What it does |
 |------|--------|--------------|
 | Extract | `src/fetch_ecb.py` | Calls the ECB API (`EXR` dataset) for daily EUR→USD, GBP, JPY and CHF reference rates since 2024 and keeps only the useful columns. |
-| Extract | `src/fetch_ecb_interest_rates.py` | Calls the ECB API (`FM` dataset) for the full history of the deposit facility rate, the main ECB policy rate. |
+| Extract | `src/fetch_ecb_interest_rates.py` | Calls the ECB API (`FM` dataset) for the full history of the three key rates: deposit facility, main refinancing operations and marginal lending facility. |
 | Load | `src/load_to_duckdb.py` | Loads both raw CSV files into local DuckDB tables. Safe to re-run (`CREATE OR REPLACE`). |
-| Transform | `src/run_dbt.py` + `ecb_dbt/` | Runs `dbt build`: staging views, then the mart tables read by the dashboard, with 14 data tests. |
-| Check | `src/run_checks.py` | Runs the data quality checks in `sql/checks/` (duplicates, nulls, gaps, outliers, freshness). Exits with an error if one fails. |
+| Check | `src/run_checks.py` | Runs the data quality checks in `sql/checks/` (duplicates, nulls, gaps, outliers, freshness, order of the key rates). If one fails, the pipeline stops before dbt. |
+| Transform | `src/run_dbt.py` + `ecb_dbt/` | Runs `dbt build`: staging views, then the mart tables read by the dashboard, with 18 data tests. |
 | Analyse | `src/run_query.py` | Runs any SQL file from `sql/` and prints the result. |
-| Orchestrate | `src/pipeline.py` | Runs extraction, loading and the dbt build in one command (used by the dashboard). |
-| Orchestrate | `src/flow.py` | The same pipeline as a Prefect flow: retries on API errors, quality gate before dbt, optional weekday schedule (`--serve`). |
-| Visualise | `streamlit_app.py` | Interactive dashboard. Runs the pipeline itself when the data is missing or older than 12 hours, and shows the data quality status. |
+| Orchestrate | `src/flow.py` | Runs all the steps as a Prefect flow: parallel downloads, retries on API errors, logs of each step. |
+| Orchestrate | `src/pipeline.py` | The same steps without Prefect, in one command. |
+| Schedule | `.github/workflows/daily.yml` | Runs the flow every weekday on GitHub Actions and publishes the database in a GitHub release. |
+| Visualise | `streamlit_app.py` + `src/refresh.py` | Interactive dashboard. Downloads the published database, or runs the pipeline itself if it is missing or too old, and shows the data quality status. |
 
 ## Project structure
 
 ```
 ecb-rates-pipeline/
-├── src/                 # Python scripts (extract, load, checks, dbt, pipeline, Prefect flow)
+├── src/                 # Python scripts (extract, load, checks, dbt, pipeline, Prefect flow, refresh)
 ├── ecb_dbt/             # dbt project: staging and mart models, data tests
 ├── sql/                 # Analytical SQL queries
 │   └── checks/          # Data quality checks
 ├── docs/                # Documentation (PDF) and README images
-├── tests/               # pytest tests (quality checks, extract functions)
-├── .github/workflows/   # CI: runs the tests on every push
+├── tests/               # pytest tests (extraction, quality checks, dbt models, refresh of the dashboard)
+├── .github/workflows/   # tests.yml: CI on every push; daily.yml: daily run of the pipeline
 ├── data/                # Generated locally, not versioned
 ├── streamlit_app.py     # Dashboard
 ├── requirements.txt
-├── requirements-dev.txt # + pytest, for development
+├── requirements-dev.txt # + pytest and Prefect
 ├── pyproject.toml       # pytest settings
 ├── Dockerfile           # Image recipe: Python 3.14 + libraries + code
 ├── compose.yaml         # One-command start, with a volume for the data
@@ -76,7 +79,7 @@ cd ecb-rates-pipeline
 docker compose up --build
 ```
 
-Then open http://localhost:8501. On first start, the dashboard downloads the data from the ECB API. The data is kept in a Docker volume, so it survives restarts.
+Then open http://localhost:8501. On first start, the dashboard downloads the database published by the daily run. The data is kept in a Docker volume, so it survives restarts.
 
 ### Option 2: with a local Python environment
 
@@ -90,15 +93,15 @@ python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-python -m src.pipeline                   # 1. download both sources, load them into DuckDB, run dbt
-python src/run_checks.py                 # 2. check data quality
+python -m src.pipeline                   # 1. download both sources, load them into DuckDB, check them, run dbt
+python src/run_checks.py                 # 2. see the result of each quality check
 python src/run_query.py sql/01_overview.sql   # 3. run a query
 streamlit run streamlit_app.py           # 4. open the dashboard
 ```
 
 ## Data quality checks
 
-Each check is a SQL query that returns the **problematic rows**: 0 rows means the check passes. This is the same convention as dbt tests. The checks are written for any currency, so adding a new one (CHF) required no change to them.
+Each check is a SQL query that returns the **problematic rows**: 0 rows means the check passes. This is the same convention as dbt tests. The first six look at the exchange rates and are written for any currency, so adding a new one (CHF) required no change to them. The last two look at the ECB key rates.
 
 | File | What it checks |
 |------|----------------|
@@ -107,7 +110,9 @@ Each check is a SQL query that returns the **problematic rows**: 0 rows means th
 | `03_positive_rates.sql` | Every rate is strictly positive |
 | `04_no_missing_days.sql` | No gap longer than 5 days between two observations (weekends and ECB holidays such as Easter are allowed) |
 | `05_no_extreme_moves.sql` | No daily move above 5% (the largest real move in the dataset is 3.34%) |
-| `06_data_is_fresh.sql` | The latest observation is less than 5 days old |
+| `06_data_is_fresh.sql` | The latest observation is at most 5 days old |
+| `07_key_rates_no_nulls.sql` | No missing key rate (the main refinancing rate is allowed to be empty from June 2000 to October 2008: the ECB used auctions, without a fixed rate) |
+| `08_key_rates_in_order.sql` | Deposit rate ≤ main refinancing rate ≤ marginal lending rate, on every date since 1999 |
 
 ```
 PASS  01_no_duplicates.sql
@@ -116,8 +121,10 @@ PASS  03_positive_rates.sql
 PASS  04_no_missing_days.sql
 PASS  05_no_extreme_moves.sql
 PASS  06_data_is_fresh.sql
+PASS  07_key_rates_no_nulls.sql
+PASS  08_key_rates_in_order.sql
 
-6/6 checks passed
+8/8 checks passed
 ```
 
 ## dbt models
@@ -127,11 +134,12 @@ The `ecb_dbt/` project turns the raw tables into clean, tested tables. dbt build
 | Layer | Model | Materialisation | Content |
 |-------|-------|-----------------|---------|
 | Staging | `stg_exchange_rates` | view | Typed and cleaned exchange rates, with a `rate_id` key (currency + date) |
-| Staging | `stg_interest_rates` | view | Typed and cleaned ECB deposit rate |
-| Mart | `fct_daily_rates` | table | One row per day and currency: rate, daily % change (`LAG`) and deposit rate in effect (`ASOF JOIN`) |
+| Staging | `stg_interest_rates` | view | Typed and cleaned ECB key rates |
+| Mart | `fct_daily_rates` | table | One row per day and currency: rate, daily % change (`LAG`) and the three ECB key rates in effect (`ASOF JOIN`) |
 | Mart | `agg_yearly_volatility` | table | Annualised volatility per currency and year |
+| Mart | `last_build` | table | Time of the last build in which every data test passed, shown on the dashboard |
 
-The dashboard reads only the mart tables. The 14 data tests (`unique`, `not_null`, `accepted_values` and a custom test on extreme moves) run with every build:
+The dashboard reads only the mart tables. The 18 data tests (`unique`, `not_null`, `accepted_values` and a custom test on extreme moves) run with every build:
 
 ```bash
 cd ecb_dbt
@@ -139,15 +147,27 @@ dbt build --profiles-dir .
 dbt docs generate --profiles-dir . && dbt docs serve --profiles-dir .   # documentation and lineage graph
 ```
 
+## Daily run on GitHub Actions
+
+`.github/workflows/daily.yml` runs the pipeline **every weekday at 17:23, Paris time**, after the ECB publishes its reference rates (around 16:00). It does not depend on my computer:
+
+1. GitHub starts a new Linux machine and installs the libraries;
+2. the machine runs the Prefect flow described below: extraction, loading, quality checks, dbt;
+3. if everything passed, it publishes the DuckDB file in the [`daily-data` release](https://github.com/Yoannlcf/ecb-rates-pipeline/releases/tag/daily-data), in place of the previous one.
+
+If a step fails, nothing is published: the dashboard keeps the last good version and GitHub notifies me. The same workflow also runs when the code of the pipeline changes, and it can be started by hand.
+
+The online dashboard looks for a more recent database once per hour (`src/refresh.py`). It runs the pipeline itself only as a safety net, when the most recent database is more than 4 days old: from Friday evening to Monday evening, 3 days without a new one are normal.
+
+Two limits of GitHub's free scheduler: a run can start late when GitHub is busy, and the schedule of a public repository is paused after [60 days without activity](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+
 ## Orchestration with Prefect
 
 `src/flow.py` runs the pipeline as a **Prefect flow**. Each step is a task, tracked separately in the Prefect UI:
 
 - the two extractions run **in parallel** and are **retried** 3 times, 60 seconds apart, if the ECB API fails;
-- the 6 quality checks run **before dbt**: bad raw data stops the flow, so no model is built on top of it;
-- the flow **can run on a schedule**, every weekday at 17:00, Paris time, after the ECB publishes its reference rates (around 16:00). Prefect only starts it while `python -m src.flow --serve` is running, so today it depends on my computer being on.
-
-The online dashboard does not use this schedule: it runs `src/pipeline.py` itself when its data is missing or older than 12 hours. A scheduled run on GitHub Actions is the next step (see [Roadmap](#roadmap)).
+- the 8 quality checks run **before dbt**: bad raw data stops the flow, so no model is built on top of it;
+- GitHub Actions starts the flow every weekday. `python -m src.flow --serve` also runs it on a schedule from a computer, which is useful to follow the runs in the Prefect UI.
 
 ```bash
 pip install -r requirements-dev.txt
@@ -165,8 +185,11 @@ python -m src.flow --serve         # terminal 2: runs the flow on its schedule
 
 The project is tested with **pytest**, and **GitHub Actions** runs the tests on every push. The CI also checks that the dbt project compiles (`dbt parse`).
 
-- `tests/test_checks.py` tests the quality checks themselves: each check runs on a small in-memory DuckDB table. It must pass on clean data and fail on a deliberately broken row (duplicate, null, negative rate, gap, extreme move, old data).
+- `tests/test_checks.py` tests the quality checks themselves: each check runs on a small in-memory DuckDB table. It must pass on clean data and fail on a deliberately broken row (duplicate, null, negative rate, gap, extreme move, old data, key rates in the wrong order).
 - `tests/test_fetch.py` tests the extract functions with a fake ECB API response (mocking), so the tests are fast, work offline and always give the same result.
+- `tests/test_pipeline.py` tests the quality gate: bad raw data must stop the pipeline before dbt.
+- `tests/test_dbt.py` runs a real `dbt build` on a few rows and checks the result: key rates in effect on each day, first trading day of a year, failed data test.
+- `tests/test_refresh.py` tests how the dashboard chooses its database: published one, local one or new run of the pipeline.
 
 ```bash
 pip install -r requirements-dev.txt
@@ -248,7 +271,7 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
   deposit rate eight times between June 2024 and June 2025 (from 4.00% to 2.00%), yet the
   monthly average EUR/USD rose from 1.04 in January 2025 to 1.17 in July 2025. It then
   raised the rate three times in 2026 (to 2.25% in June, 2.50% in September and 2.75% on 23 December), while EUR/USD
-  fell from 1.18 in February to 1.09 in December. A single policy rate is not enough to
+  fell from 1.18 in February to 1.08 in December. A single policy rate is not enough to
   explain an exchange rate: what matters is the gap with US rates, along with other
   factors such as the 2025 tariff shock. Adding US Federal Reserve rates is a next step
   to test this.
@@ -265,15 +288,16 @@ Rates are expressed as units of foreign currency per 1 euro: a falling rate mean
 - [x] V2: automated tests (pytest) and CI (GitHub Actions)
 - [x] V2: Docker image and Docker Compose
 - [x] V2: dbt models (staging and marts) with data tests, used by the dashboard
-- [x] V2: Prefect orchestration (retries, quality gate, weekday schedule on my computer)
-- [x] Technical documentation in French (LaTeX, 19 pages)
-- [ ] Scheduled run on GitHub Actions, so that the pipeline no longer depends on my computer
-- [ ] Quality checks on `raw_interest_rates`, and the quality gate in `src/pipeline.py` too
+- [x] V2: Prefect orchestration (parallel tasks, retries, quality gate)
+- [x] Technical documentation in French (LaTeX, 20 pages)
+- [x] Scheduled run every weekday on GitHub Actions, so that the pipeline no longer depends on my computer
+- [x] The three ECB key interest rates instead of the deposit rate only, with their own quality checks
+- [ ] US Federal Reserve rates, to compare EUR/USD with the gap between the two central banks
 
 ## Data source
 
 - Exchange rates: [ECB Data Portal](https://data.ecb.europa.eu/) – European Central Bank, `EXR` dataset (euro foreign exchange reference rates).
-- Interest rates: [ECB Data Portal](https://data.ecb.europa.eu/) – European Central Bank, `FM` dataset (deposit facility rate).
+- Interest rates: [ECB Data Portal](https://data.ecb.europa.eu/) – European Central Bank, `FM` dataset (key interest rates).
 
 ## Author
 

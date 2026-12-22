@@ -24,7 +24,7 @@ def run_check(con, file_name: str) -> int:
 
 @pytest.fixture
 def con():
-    """A fresh in-memory database with 10 days of clean, recent rates for 2 currencies."""
+    """A fresh in-memory database: 10 days of clean, recent rates for 2 currencies, and 2 days of key rates."""
     con = duckdb.connect()  # no file name -> the database lives in memory only
     con.execute("CREATE TABLE raw_exchange_rates (date DATE, currency VARCHAR, rate DOUBLE)")
     today = date.today()
@@ -32,6 +32,15 @@ def con():
         day = today - timedelta(days=i)
         con.execute("INSERT INTO raw_exchange_rates VALUES (?, 'USD', ?)", [day, 1.10 + i / 1000])
         con.execute("INSERT INTO raw_exchange_rates VALUES (?, 'JPY', ?)", [day, 160 + i / 10])
+
+    con.execute("""
+        CREATE TABLE raw_interest_rates (
+            date DATE, deposit_rate DOUBLE, main_refinancing_rate DOUBLE, marginal_lending_rate DOUBLE
+        )
+    """)
+    con.execute("INSERT INTO raw_interest_rates VALUES (current_date, 2.50, 2.65, 2.90)")
+    # In 2005 the ECB used auctions: an empty main refinancing rate is normal.
+    con.execute("INSERT INTO raw_interest_rates VALUES ('2005-01-03', 1.00, NULL, 3.00)")
     yield con  # the test runs here
     con.close()
 
@@ -40,7 +49,7 @@ ALL_CHECKS = sorted(path.name for path in CHECKS_DIR.glob("*.sql"))
 
 
 def test_checks_folder_is_not_empty():
-    assert len(ALL_CHECKS) == 6
+    assert len(ALL_CHECKS) == 8
 
 
 @pytest.mark.parametrize("file_name", ALL_CHECKS)
@@ -82,3 +91,19 @@ def test_old_data_is_detected(con):
     # Shift every date 30 days into the past: the data is no longer fresh.
     con.execute("UPDATE raw_exchange_rates SET date = date - 30")
     assert run_check(con, "06_data_is_fresh.sql") == 1
+
+
+def test_missing_key_rate_is_detected(con):
+    con.execute("UPDATE raw_interest_rates SET marginal_lending_rate = NULL WHERE date = current_date")
+    assert run_check(con, "07_key_rates_no_nulls.sql") == 1
+
+
+def test_missing_main_refinancing_rate_is_detected_outside_the_auction_years(con):
+    con.execute("UPDATE raw_interest_rates SET main_refinancing_rate = NULL WHERE date = current_date")
+    assert run_check(con, "07_key_rates_no_nulls.sql") == 1
+
+
+def test_key_rates_in_the_wrong_order_are_detected(con):
+    # The deposit rate can never be above the main refinancing rate.
+    con.execute("UPDATE raw_interest_rates SET deposit_rate = 2.75 WHERE date = current_date")
+    assert run_check(con, "08_key_rates_in_order.sql") == 1

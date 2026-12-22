@@ -6,18 +6,19 @@ orchestrator adds:
     - the flow can run on a schedule (every weekday after the ECB publishes its rates);
     - every run is visible in the Prefect web interface.
 
+GitHub Actions runs this flow every weekday: see .github/workflows/daily.yml.
+
 Usage (from the project root, with the virtual environment activated):
     python -m src.flow            # run the flow once
-    python -m src.flow --serve    # keep running and start the flow on its schedule
+    python -m src.flow --serve    # keep running and start the flow on a schedule, from this computer
 """
 
 import sys
 
-from prefect import flow, get_run_logger, task
+from prefect import flow, task
 from prefect.schedules import Cron
 
-from src import fetch_ecb, fetch_ecb_interest_rates, load_to_duckdb, run_dbt
-from src.run_checks import run_all_checks
+from src import fetch_ecb, fetch_ecb_interest_rates, load_to_duckdb, run_checks, run_dbt
 
 
 # retries=3: if the ECB API answers with an error or a timeout, Prefect waits
@@ -39,13 +40,7 @@ def load() -> None:
 
 @task
 def check_raw_data() -> None:
-    """Run the 6 SQL quality checks. Fail the task (and stop the flow) if one fails."""
-    logger = get_run_logger()
-    results = run_all_checks()
-    failed = [name for name, problems in results if not problems.empty]
-    logger.info(f"{len(results) - len(failed)}/{len(results)} quality checks passed")
-    if failed:
-        raise ValueError(f"Data quality checks failed: {', '.join(failed)}")
+    run_checks.stop_if_a_check_fails()
 
 
 @task

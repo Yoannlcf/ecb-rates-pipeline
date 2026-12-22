@@ -9,4 +9,4 @@ sources:
       - name: raw_exchange_rates
         description: Daily euro reference rates, one row per day and currency (ECB, EXR dataset).
       - name: raw_interest_rates
-        description: ECB deposit facility rate, one row per day (ECB, FM dataset).
+        description: The three ECB key interest rates, one row per date (ECB, FM dataset).

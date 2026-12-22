@@ -5,12 +5,11 @@ Usage (from the project root, with the virtual environment activated):
     streamlit run streamlit_app.py
 
 The dashboard reads the mart tables built by dbt (ecb_dbt/models/marts/).
-If the DuckDB database is missing, older than MAX_DATA_AGE or has no mart tables yet,
-the dashboard runs the pipeline itself (src/pipeline.py). This is how the online version, which
-starts without any data, gets fresh data from the ECB API.
+It downloads the database published by the daily run on GitHub Actions. If this database is
+missing or too old, the dashboard runs the pipeline itself: see src/refresh.py.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import altair as alt
@@ -18,50 +17,34 @@ import duckdb
 import pandas as pd
 import streamlit as st
 
-from src.pipeline import run_pipeline
+from src.refresh import last_build, refresh_database
 from src.run_checks import run_all_checks
 
 DB_FILE = Path("data/ecb.duckdb")
-MAX_DATA_AGE = timedelta(hours=12)
+
+# Column of fct_daily_rates -> name shown on the chart
+KEY_RATES = {
+    "deposit_rate": "Deposit facility",
+    "main_refinancing_rate": "Main refinancing",
+    "marginal_lending_rate": "Marginal lending",
+}
 
 st.set_page_config(page_title="ECB Rates Dashboard", layout="wide")
-
-
-def has_mart_tables() -> bool:
-    """True if dbt has already built the tables the dashboard reads."""
-    if not DB_FILE.exists():
-        return False
-    con = duckdb.connect(str(DB_FILE), read_only=True)
-    try:
-        found = con.execute(
-            "SELECT COUNT(*) FROM duckdb_tables() WHERE table_name IN ('fct_daily_rates', 'agg_yearly_volatility')"
-        ).fetchall()[0][0]
-    finally:
-        con.close()
-    return found == 2
 
 
 # --- Data refresh ------------------------------------------------------------
 # @st.cache_resource(ttl="1h"): this check runs at most once per hour, shared
 # by all visitors, instead of at every click.
-@st.cache_resource(ttl="1h", show_spinner="Downloading the latest data from the ECB API...")
+@st.cache_resource(ttl="1h", show_spinner="Loading the latest data...")
 def ensure_fresh_database() -> datetime:
-    """Run the pipeline if the database is missing, too old or not built by dbt yet;
-    return its last update time."""
-    is_missing = not DB_FILE.exists()
-    is_old = not is_missing and datetime.now() - datetime.fromtimestamp(DB_FILE.stat().st_mtime) > MAX_DATA_AGE
-
-    no_marts = not has_mart_tables()
-
-    if is_missing or is_old or no_marts:
-        try:
-            run_pipeline()
-        except Exception as error:  # e.g. the ECB API is down
-            if is_missing or no_marts:
-                raise  # no usable data at all: nothing to show
-            st.warning(f"Could not refresh the data ({error}). Showing the last available version.")
-
-    return datetime.fromtimestamp(DB_FILE.stat().st_mtime)
+    """Get a recent database (see src/refresh.py) and return the time of its last build."""
+    try:
+        refresh_database()
+    except Exception as error:  # e.g. nothing published and the ECB API is down
+        if last_build(DB_FILE) is None:
+            raise  # no usable data at all: nothing to show
+        st.warning(f"Could not refresh the data ({error}). Showing the last available version.")
+    return last_build(DB_FILE)
 
 
 # --- Data access -----------------------------------------------------------
@@ -83,9 +66,9 @@ def quality_report() -> list[tuple[str, int]]:
     return [(name, len(problems)) for name, problems in run_all_checks()]
 
 
-def line_chart(wide: pd.DataFrame, y_title: str) -> None:
+def line_chart(wide: pd.DataFrame, y_title: str, legend: alt.Legend | None = alt.Legend(orient="right")) -> None:
     """Line chart whose y-axis fits the data (st.line_chart always starts at 0)
-    and whose x-axis shows the year."""
+    and whose x-axis shows the year. legend=None hides the legend, for a single line."""
     long = wide.reset_index().melt(id_vars="date", var_name="series", value_name="value")
     chart = (
         alt.Chart(long)
@@ -93,7 +76,7 @@ def line_chart(wide: pd.DataFrame, y_title: str) -> None:
         .encode(
             x=alt.X("date:T", title=None, axis=alt.Axis(format="%b %Y")),
             y=alt.Y("value:Q", title=y_title, scale=alt.Scale(zero=False)),
-            color=alt.Color("series:N", title=None),
+            color=alt.Color("series:N", title=None, legend=legend),
             tooltip=[alt.Tooltip("date:T", format="%Y-%m-%d"), "series:N", alt.Tooltip("value:Q", format=".4f")],
         )
     )
@@ -126,7 +109,7 @@ indexed = st.sidebar.toggle(
 
 # Data quality status, computed by the same checks as src/run_checks.py
 st.sidebar.header("Data")
-st.sidebar.caption(f"Last update: {last_update:%Y-%m-%d %H:%M}")
+st.sidebar.caption(f"Last update: {last_update:%Y-%m-%d %H:%M} UTC")
 report = quality_report()
 failed = [name for name, nb_problems in report if nb_problems > 0]
 if failed:
@@ -146,7 +129,7 @@ filtered = fx[mask]
 # --- Header and latest rates -----------------------------------------------
 st.title("ECB Exchange Rates Dashboard")
 st.caption(
-    "Daily euro reference rates and ECB deposit facility rate, "
+    "Daily euro reference rates and ECB key interest rates, "
     "from the ECB Data Portal. Rates are expressed as units of foreign currency per 1 euro."
 )
 
@@ -201,15 +184,18 @@ volatility_chart = (
     )
 )
 st.altair_chart(volatility_chart, width="stretch")
-st.caption("Computed on full calendar years: this chart does not follow the period filter. 2026 is a partial year.")
+st.caption(
+    "Computed on full calendar years: this chart does not follow the period filter. "
+    f"{max_date.year} is a partial year."
+)
 
 
-# --- Chart 3: EUR/USD vs ECB deposit rate --------------------------------------
-st.subheader("EUR/USD vs ECB deposit rate")
+# --- Chart 3: EUR/USD vs ECB key interest rates --------------------------------
+st.subheader("EUR/USD vs ECB key interest rates")
 
-usd_vs_rate = run_query(
+usd_vs_rates = run_query(
     """
-    SELECT rate_date AS date, rate AS eur_usd, deposit_rate
+    SELECT rate_date AS date, rate AS eur_usd, deposit_rate, main_refinancing_rate, marginal_lending_rate
     FROM fct_daily_rates
     WHERE currency = 'USD' AND rate_date BETWEEN ? AND ?
     ORDER BY rate_date
@@ -220,10 +206,11 @@ usd_vs_rate = run_query(
 left, right = st.columns(2)
 with left:
     st.caption("EUR/USD (daily)")
-    line_chart(usd_vs_rate[["eur_usd"]], "USD per 1 euro")
+    line_chart(usd_vs_rates[["eur_usd"]], "USD per 1 euro", legend=None)
 with right:
-    st.caption("ECB deposit facility rate (%)")
-    line_chart(usd_vs_rate[["deposit_rate"]], "Deposit rate (%)")
+    st.caption("ECB key interest rates (%)")
+    key_rates = usd_vs_rates[list(KEY_RATES)].rename(columns=KEY_RATES)
+    line_chart(key_rates, "Rate (%)", legend=alt.Legend(orient="top", columns=2))  # 2 columns: fits on a phone
 
 st.caption(
     "Source: ECB Data Portal (EXR and FM datasets) · "

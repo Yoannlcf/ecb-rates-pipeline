@@ -2,16 +2,26 @@ version: 2
 
 models:
   - name: fct_daily_rates
-    description: One row per day and currency, with the daily change and the ECB deposit rate in effect.
+    description: One row per day and currency, with the daily change and the ECB key interest rates in effect.
     columns:
       - name: rate_id
         data_tests: [unique, not_null]
       - name: deposit_rate
-        description: Rate set at the last ECB decision on or before rate_date.
+        description: Rate set at the last ECB decision on or before rate_date. Same rule for the two other key rates.
+        data_tests: [not_null]
+      - name: main_refinancing_rate
+        data_tests: [not_null]
+      - name: marginal_lending_rate
         data_tests: [not_null]
 
   - name: agg_yearly_volatility
     description: Annualised volatility per currency and year.
     columns:
       - name: annual_vol_pct
+        data_tests: [not_null]
+
+  - name: last_build
+    description: One row, the time (UTC) of the last build in which every data test passed.
+    columns:
+      - name: built_at
         data_tests: [not_null]

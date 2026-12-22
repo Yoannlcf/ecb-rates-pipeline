@@ -19,9 +19,13 @@ models:
         data_tests: [not_null]
 
   - name: stg_interest_rates
-    description: Cleaned ECB deposit facility rate, one row per day.
+    description: Cleaned ECB key interest rates, one row per date.
     columns:
       - name: rate_date
         data_tests: [unique, not_null]
       - name: deposit_rate
+        data_tests: [not_null]
+      - name: main_refinancing_rate
+        description: Empty from 28 June 2000 to 14 October 2008 (auctions, no fixed rate), so it has no not_null test here.
+      - name: marginal_lending_rate
         data_tests: [not_null]

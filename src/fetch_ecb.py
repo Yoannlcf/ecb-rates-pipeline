@@ -30,7 +30,7 @@ def fetch_exchange_rates(series_key: str, start_period: str) -> pd.DataFrame:
     url = f"{BASE_URL}/{series_key}"
     params = {"format": "csvdata", "startPeriod": start_period}
 
-    response = requests.get(url, params=params, timeout=30)
+    response = requests.get(url, params=params, timeout=60)
     response.raise_for_status()  # stop with a clear error if the API answers 4xx/5xx
 
     df = pd.read_csv(StringIO(response.text))
